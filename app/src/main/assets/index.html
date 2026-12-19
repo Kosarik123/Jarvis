@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Джарвис</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #101418; color: #fff; }
+  h1 { font-size: 22px; margin: 0 0 4px; text-align: center; }
+  #ringWrap { width: min(62vw, 280px); margin: 6px auto 14px; transform-origin: center; will-change: transform, filter; }
+  #ringWrap img, #ringWrap svg { width: 100%; display: block; }
+  .row { display: flex; gap: 8px; margin: 8px 0; }
+  input[type=text] { flex: 1; padding: 14px; border-radius: 12px; border: 1px solid #2b3642; background: #1a2129; color: #fff; font-size: 16px; }
+  button { border: 0; border-radius: 12px; background: #2b3642; color: #fff; font-size: 16px; padding: 14px; }
+  button:active { background: #3a4a5a; }
+  .send { background: #21d07a; color: #08130d; font-weight: 600; }
+  #mic { width: 100%; padding: 22px; font-size: 20px; background: #21d07a; color: #08130d; font-weight: 700; }
+  #mic.on { background: #ff5a5a; color: #fff; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+  .pad button { padding: 18px 0; font-size: 20px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .chips button { padding: 10px 14px; font-size: 14px; background: #1a2129; border: 1px solid #2b3642; }
+  #reply { margin: 12px 0; padding: 14px; border-radius: 12px; background: #1a2129; min-height: 56px; font-size: 16px; line-height: 1.35; }
+  #heard { color: #9aa4af; font-size: 14px; margin-top: 6px; min-height: 18px; }
+  h2 { font-size: 15px; color: #9aa4af; margin: 18px 0 6px; font-weight: 600; }
+  label { font-size: 14px; color: #9aa4af; display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Джарвис</h1>
+
+<div id="ringWrap"><img id="ringImg" src="/ring.png" alt=""></div>
+
+<button id="mic">🎤 Нажмите и говорите</button>
+<div id="heard"></div>
+
+<div class="row">
+  <input id="txt" type="text" placeholder="или напишите / надиктуйте клавиатурой" autocomplete="off">
+  <button class="send" id="send">▶</button>
+</div>
+
+<div id="reply">Ответ появится здесь</div>
+<label><input type="checkbox" id="speak" checked> Озвучивать ответы на телефоне</label>
+
+<h2>Пульт</h2>
+<div class="pad">
+  <button data-c="назад">↩ Назад</button>
+  <button data-c="вверх">▲</button>
+  <button data-c="домой">⌂ Домой</button>
+  <button data-c="влево">◀</button>
+  <button data-c="ок">OK</button>
+  <button data-c="вправо">▶</button>
+  <button data-c="освободи память">🧹 Память</button>
+  <button data-c="вниз">▼</button>
+  <button data-c="как дела">💬 Как дела</button>
+</div>
+
+<h2>Сценарии</h2>
+<div class="chips">
+  <button data-c="режим кино">🎬 Режим кино</button>
+  <button data-c="спокойной ночи">🌙 Спокойной ночи</button>
+  <button data-c="закрой всё">✖ Закрыть всё</button>
+  <button data-c="сколько памяти">Память</button>
+  <button data-c="помощь">Помощь</button>
+</div>
+
+<h2>Приложения</h2>
+<div class="chips" id="apps">загрузка…</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var pin = '';
+  try { pin = localStorage.getItem('jarvis_pin') || ''; } catch (e) {}
+
+  function askPin() {
+    var p = prompt('Введите PIN с экрана телевизора');
+    if (p) { pin = p.trim(); try { localStorage.setItem('jarvis_pin', pin); } catch (e) {} }
+    return !!p;
+  }
+  if (!pin) askPin();
+
+  function api(path) {
+    var url = path + (path.indexOf('?') >= 0 ? '&' : '?') + 'pin=' + encodeURIComponent(pin);
+    return fetch(url).then(function (r) {
+      if (r.status === 403) { return { ok: false, pinBad: true }; }
+      return r.json();
+    });
+  }
+
+  function say(text) {
+    if (!text) return;
+    $('reply').textContent = '…';
+    api('/api/say?text=' + encodeURIComponent(text)).then(function (d) {
+      if (d.pinBad) {
+        $('reply').textContent = 'Неверный PIN';
+        if (askPin()) say(text);
+        return;
+      }
+      var r = d.reply || 'Нет ответа';
+      $('reply').textContent = r;
+      if ($('speak').checked && window.speechSynthesis) {
+        try {
+          window.speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(r);
+          u.lang = 'ru-RU';
+          window.speechSynthesis.speak(u);
+        } catch (e) {}
+      }
+    }).catch(function () {
+      $('reply').textContent = 'Нет связи с приставкой. Проверьте Wi-Fi и что служба включена.';
+    });
+  }
+
+  $('send').onclick = function () { var t = $('txt').value.trim(); say(t); $('txt').value = ''; };
+  $('txt').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('send').onclick(); });
+
+  document.querySelectorAll('[data-c]').forEach(function (b) {
+    b.onclick = function () { say(b.getAttribute('data-c')); };
+  });
+
+  // ---------- пульсирующее кольцо ----------
+  var ring = $('ringWrap');
+  $('ringImg').onerror = function () {
+    // запасное кольцо, если картинка ring.png не положена в проект
+    ring.innerHTML =
+      '<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#4dd8ff" stroke-linecap="round">' +
+      '<circle cx="100" cy="100" r="92" stroke-width="3" opacity=".8"/>' +
+      '<circle cx="100" cy="100" r="74" stroke-width="6" stroke-dasharray="40 14" opacity=".9"/>' +
+      '<circle cx="100" cy="100" r="54" stroke-width="3" opacity=".7"/>' +
+      '<circle cx="100" cy="100" r="30" stroke-width="8" stroke-dasharray="60 20" opacity=".95"/>' +
+      '</svg>';
+  };
+
+  var cur = 0, target = 0, listening = false, speaking = false, realMeter = false, lastSend = 0, speakTimer = null;
+
+  function bump() {
+    speaking = true;
+    clearTimeout(speakTimer);
+    speakTimer = setTimeout(function () { speaking = false; }, 700);
+  }
+
+  function loop() {
+    var t = Date.now() / 1000;
+    if (listening && !realMeter) {
+      if (speaking) {
+        target *= 0.85;
+        if (Math.random() < 0.3) target = Math.max(target, 0.35 + Math.random() * 0.55);
+      } else {
+        target = 0.10 + 0.05 * Math.sin(t * 4);
+      }
+    } else if (!listening) {
+      target = 0.02 + 0.02 * Math.sin(t * 1.5);
+    }
+    cur += (target - cur) * 0.35;
+    ring.style.transform = 'scale(' + (1 + 0.2 * cur).toFixed(3) + ')';
+    ring.style.filter = 'drop-shadow(0 0 ' + (8 + 34 * cur).toFixed(0) + 'px rgba(77,216,255,' + (0.25 + 0.65 * cur).toFixed(2) + '))';
+    if (listening && Date.now() - lastSend > 120) {
+      lastSend = Date.now();
+      api('/api/level?v=' + cur.toFixed(2)).catch(function () {});
+    }
+    requestAnimationFrame(loop);
+  }
+  loop();
+
+  // Реальный уровень громкости: браузер даёт его только на https. На обычной http-странице
+  // пульсация идёт по событиям распознавания (началась речь, пришли слова).
+  var meterStream = null, actx = null, meterTimer = null;
+  function startMeter() {
+    if (!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return;
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+      meterStream = s;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      actx = new AC();
+      var src = actx.createMediaStreamSource(s);
+      var an = actx.createAnalyser();
+      an.fftSize = 256;
+      src.connect(an);
+      var buf = new Uint8Array(an.fftSize);
+      realMeter = true;
+      meterTimer = setInterval(function () {
+        an.getByteTimeDomainData(buf);
+        var sum = 0;
+        for (var i = 0; i < buf.length; i++) { var x = (buf[i] - 128) / 128; sum += x * x; }
+        target = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+      }, 50);
+    }).catch(function () { realMeter = false; });
+  }
+  function stopMeter() {
+    realMeter = false;
+    if (meterTimer) clearInterval(meterTimer);
+    meterTimer = null;
+    if (meterStream) meterStream.getTracks().forEach(function (t) { t.stop(); });
+    meterStream = null;
+    if (actx) { try { actx.close(); } catch (e) {} }
+    actx = null;
+  }
+
+  // ---------- голосовой ввод через браузер телефона ----------
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var rec = null;
+  $('mic').onclick = function () {
+    if (!SR) {
+      $('heard').textContent = 'Браузер не умеет слушать. Нажмите на поле ввода и используйте микрофон на клавиатуре телефона.';
+      $('txt').focus();
+      return;
+    }
+    if (listening && rec) { rec.stop(); return; }
+    rec = new SR();
+    rec.lang = 'ru-RU';
+    rec.interimResults = true;
+    rec.onstart = function () {
+      listening = true;
+      $('mic').classList.add('on');
+      $('mic').textContent = '🎤 Слушаю… (нажмите, чтобы остановить)';
+      api('/api/listen?on=1').catch(function () {});
+      startMeter();
+    };
+    rec.onend = function () {
+      listening = false;
+      speaking = false;
+      stopMeter();
+      $('mic').classList.remove('on');
+      $('mic').textContent = '🎤 Нажмите и говорите';
+      api('/api/listen?on=0').catch(function () {});
+    };
+    rec.onspeechstart = bump;
+    rec.onsoundstart = bump;
+    rec.onerror = function (e) {
+      $('heard').textContent = 'Ошибка микрофона: ' + e.error + '. Можно писать текстом или диктовать клавиатурой.';
+    };
+    rec.onresult = function (e) {
+      bump();
+      var interim = '', fin = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        var r = e.results[i];
+        if (r.isFinal) fin += r[0].transcript; else interim += r[0].transcript;
+      }
+      if (fin) {
+        $('heard').textContent = 'Вы сказали: ' + fin;
+        say(fin);
+      } else if (interim) {
+        $('heard').textContent = '…' + interim;
+      }
+    };
+    try { rec.start(); } catch (e) {}
+  };
+
+  // ---------- список приложений ----------
+  api('/api/apps').then(function (d) {
+    var box = $('apps');
+    box.textContent = '';
+    if (!d.apps || !d.apps.length) { box.textContent = 'нет данных'; return; }
+    d.apps.forEach(function (name) {
+      var b = document.createElement('button');
+      b.textContent = name;
+      b.onclick = function () { say('запусти ' + name); };
+      box.appendChild(b);
+    });
+  }).catch(function () { $('apps').textContent = 'нет связи'; });
+
+  api('/api/status').then(function (d) { if (d.reply) $('reply').textContent = d.reply; }).catch(function () {});
+})();
+</script>
+</body>
+</html>

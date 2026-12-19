@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Джарвис</string>
+    <string name="service_desc">Позволяет Джарвису нажимать кнопки пульта и запускать приложения по командам с телефона.</string>
+</resources>
