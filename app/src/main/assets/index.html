@@ -42,7 +42,8 @@
 </div>
 
 <div id="reply">Ответ появится здесь</div>
-<label><input type="checkbox" id="speak" checked> Озвучивать ответы на телефоне</label>
+<label><input type="checkbox" id="speakTv" checked> Озвучивать ответы на телевизоре</label>
+<label><input type="checkbox" id="speak"> Озвучивать ответы на этом устройстве</label>
 
 <h2>Пульт</h2>
 <div class="pad">
@@ -93,7 +94,7 @@
   function say(text) {
     if (!text) return;
     $('reply').textContent = '…';
-    api('/api/say?text=' + encodeURIComponent(text)).then(function (d) {
+    api('/api/say?text=' + encodeURIComponent(text) + '&tv=' + ($('speakTv').checked ? '1' : '0')).then(function (d) {
       if (d.pinBad) {
         $('reply').textContent = 'Неверный PIN';
         if (askPin()) say(text);
@@ -229,7 +230,11 @@
     rec.onspeechstart = bump;
     rec.onsoundstart = bump;
     rec.onerror = function (e) {
-      $('heard').textContent = 'Ошибка микрофона: ' + e.error + '. Можно писать текстом или диктовать клавиатурой.';
+      var msg = 'Ошибка микрофона: ' + e.error + '. Можно писать текстом или диктовать клавиатурой.';
+      if ((e.error === 'not-allowed' || e.error === 'service-not-allowed') && !window.isSecureContext) {
+        msg = 'Браузер не даёт микрофон на странице без https. Включите флаг chrome://flags/#unsafely-treat-insecure-origin-as-secure и впишите в него адрес этой страницы, либо диктуйте клавиатурой.';
+      }
+      $('heard').textContent = msg;
     };
     rec.onresult = function (e) {
       bump();

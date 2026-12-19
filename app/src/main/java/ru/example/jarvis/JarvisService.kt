@@ -35,6 +35,7 @@ class JarvisService : AccessibilityService() {
 
     private var server: MiniServer? = null
     private var overlay: RingOverlay? = null
+    private var speaker: Speaker? = null
     private val ui = Handler(Looper.getMainLooper())
     private val brain by lazy { Brain(this) }
 
@@ -43,6 +44,8 @@ class JarvisService : AccessibilityService() {
         instance = this
         Store.pin(this)
         overlay = RingOverlay(this)
+        speaker?.shutdown()
+        speaker = Speaker(this)
         server?.stop()
         server = MiniServer(PORT) { path, params -> route(path, params) }.also { it.start() }
         addLog("Служба запущена, порт $PORT")
@@ -56,6 +59,8 @@ class JarvisService : AccessibilityService() {
         server?.stop()
         server = null
         ui.post { overlay?.hide() }
+        speaker?.shutdown()
+        speaker = null
         instance = null
         addLog("Служба остановлена")
         return super.onUnbind(intent)
@@ -83,6 +88,7 @@ class JarvisService : AccessibilityService() {
                     addLog("Команда: $text")
                     val reply = brain.execute(text)
                     addLog("Ответ: $reply")
+                    if (p["tv"] == "1") speaker?.say(reply)
                     json(200, """{"ok":true,"reply":${q(reply)}}""")
                 }
                 "/api/listen" -> {
