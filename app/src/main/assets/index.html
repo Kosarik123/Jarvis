@@ -26,6 +26,10 @@
   #heard { color: #9aa4af; font-size: 14px; margin-top: 6px; min-height: 18px; }
   h2 { font-size: 15px; color: #9aa4af; margin: 18px 0 6px; font-weight: 600; }
   label { font-size: 14px; color: #9aa4af; display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  #pad { height: 190px; border-radius: 14px; background: #1a2129; border: 1px dashed #3a4a5a; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; color: #9aa4af; font-size: 14px; touch-action: none; user-select: none; -webkit-user-select: none; margin: 8px 0; }
+  #pad.on { background: #223244; border-color: #4dd8ff; }
+  .note { font-size: 13px; color: #9aa4af; margin: 6px 0; line-height: 1.35; }
+  .note a { color: #4dd8ff; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -57,6 +61,23 @@
   <button data-c="вниз">▼</button>
   <button data-c="как дела">💬 Как дела</button>
 </div>
+
+<h2>Мышь</h2>
+<div class="note" id="mouseNote"></div>
+<div class="row">
+  <button id="gyroBtn" style="flex:2">🎯 Гироскоп: выкл</button>
+  <button id="centerBtn">⌖ Центр</button>
+  <button id="hideBtn">Скрыть</button>
+</div>
+<div id="pad">Проведите пальцем по полю, лёгкий тап по полю — клик.</div>
+<div class="row">
+  <button id="clickBtn" class="send" style="flex:2">Клик</button>
+  <button id="scrUp">⬆</button>
+  <button id="scrDown">⬇</button>
+</div>
+<label>Скорость <input type="range" id="sens" min="5" max="60" value="25" style="flex:1"></label>
+<label><input type="checkbox" id="invX"> Инвертировать влево и вправо (гироскоп)</label>
+<label><input type="checkbox" id="invY"> Инвертировать вверх и вниз (гироскоп)</label>
 
 <h2>Сценарии</h2>
 <div class="chips">
@@ -232,7 +253,7 @@
     rec.onerror = function (e) {
       var msg = 'Ошибка микрофона: ' + e.error + '. Можно писать текстом или диктовать клавиатурой.';
       if ((e.error === 'not-allowed' || e.error === 'service-not-allowed') && !window.isSecureContext) {
-        msg = 'Браузер не даёт микрофон на странице без https. Включите флаг chrome://flags/#unsafely-treat-insecure-origin-as-secure и впишите в него адрес этой страницы, либо диктуйте клавиатурой.';
+        msg = 'Браузер не даёт микрофон на странице без https. Откройте ' + tlsAddress() + ' (браузер один раз предупредит о сертификате, согласитесь) или диктуйте клавиатурой.';
       }
       $('heard').textContent = msg;
     };
@@ -252,6 +273,118 @@
     };
     try { rec.start(); } catch (e) {}
   };
+
+  // ---------- мышь ----------
+  var qx = 0, qy = 0, inflight = false, gyroOn = false, gotMotion = false, lastT = 0;
+  var pad = $('pad'), touching = false, tDown = 0, lx = 0, ly = 0, moved = 0;
+  var sensEl = $('sens');
+  function sens() { return parseFloat(sensEl.value) || 25; }
+  function noop() {}
+
+  function tlsAddress() { return 'https://' + location.hostname + ':8766'; }
+
+  if (!window.isSecureContext) {
+    var note = $('mouseNote');
+    note.appendChild(document.createTextNode('Гироскоп и микрофон работают только на защищённой странице. Откройте '));
+    var a = document.createElement('a');
+    a.href = tlsAddress();
+    a.textContent = tlsAddress();
+    note.appendChild(a);
+    note.appendChild(document.createTextNode(' (браузер один раз предупредит о сертификате: нажмите «Дополнительно» и «Перейти»). Тачпад работает и на этой странице.'));
+  }
+
+  setInterval(function () {
+    if (inflight) return;
+    var ix = Math.round(qx), iy = Math.round(qy);
+    if (!ix && !iy) return;
+    qx -= ix; qy -= iy;
+    inflight = true;
+    api('/api/mouse?dx=' + ix + '&dy=' + iy).then(function () { inflight = false; }).catch(function () { inflight = false; });
+  }, 40);
+
+  pad.addEventListener('pointerdown', function (e) {
+    try { pad.setPointerCapture(e.pointerId); } catch (x) {}
+    touching = true; tDown = Date.now(); lx = e.clientX; ly = e.clientY; moved = 0;
+    pad.className = 'on';
+  });
+  pad.addEventListener('pointermove', function (e) {
+    if (!touching) return;
+    var dx = e.clientX - lx, dy = e.clientY - ly;
+    lx = e.clientX; ly = e.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (!gyroOn) { qx += dx * sens() / 10; qy += dy * sens() / 10; }
+  });
+  function padUp() {
+    if (!touching) return;
+    touching = false;
+    pad.className = '';
+    if (Date.now() - tDown < 260 && moved < 10) api('/api/click').catch(noop);
+  }
+  pad.addEventListener('pointerup', padUp);
+  pad.addEventListener('pointercancel', function () { touching = false; pad.className = ''; });
+
+  function onMotion(e) {
+    gotMotion = true;
+    var now = performance.now();
+    var dt = lastT ? Math.min((now - lastT) / 1000, 0.1) : 0;
+    lastT = now;
+    // пока палец не лежит на поле дольше 0,16 с, курсор не двигаем: так тап не сдвигает его
+    if (!gyroOn || !touching || Date.now() - tDown < 160 || !dt) return;
+    var r = e.rotationRate;
+    if (!r) return;
+    var wx = r.beta || 0, wy = r.gamma || 0, wz = r.alpha || 0;   // градусы в секунду вокруг осей телефона
+    var g = e.accelerationIncludingGravity;
+    var yaw = wz;
+    if (g && g.x != null && g.y != null && g.z != null) {
+      var n = Math.sqrt(g.x * g.x + g.y * g.y + g.z * g.z) || 1;
+      yaw = (wx * g.x + wy * g.y + wz * g.z) / n;   // поворот вокруг вертикали при любом наклоне телефона
+    }
+    var pitch = wx;
+    if (Math.abs(yaw) < 1.5) yaw = 0;
+    if (Math.abs(pitch) < 1.5) pitch = 0;
+    var k = sens();
+    qx += -yaw * dt * k * ($('invX').checked ? -1 : 1);
+    qy += -pitch * dt * k * ($('invY').checked ? -1 : 1);
+  }
+
+  function gyroStart() {
+    gyroOn = true; gotMotion = false; lastT = 0;
+    window.addEventListener('devicemotion', onMotion);
+    $('gyroBtn').textContent = '🎯 Гироскоп: вкл';
+    pad.textContent = 'Гироскоп: положите палец на поле и водите телефоном. Лёгкий тап — клик.';
+    setTimeout(function () {
+      if (gyroOn && !gotMotion) {
+        $('mouseNote').textContent = 'Телефон не отдаёт данные гироскопа этой странице. Проверьте, что страница открыта по https, и разрешены датчики движения.';
+      }
+    }, 1500);
+  }
+  function gyroStop() {
+    gyroOn = false;
+    window.removeEventListener('devicemotion', onMotion);
+    $('gyroBtn').textContent = '🎯 Гироскоп: выкл';
+    pad.textContent = 'Проведите пальцем по полю, лёгкий тап по полю — клик.';
+  }
+  $('gyroBtn').onclick = function () {
+    if (gyroOn) { gyroStop(); return; }
+    if (!window.isSecureContext) {
+      $('mouseNote').scrollIntoView();
+      return;
+    }
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      DeviceMotionEvent.requestPermission().then(function (s) {
+        if (s === 'granted') gyroStart();
+        else $('mouseNote').textContent = 'Доступ к датчикам движения запрещён.';
+      }).catch(function () { $('mouseNote').textContent = 'Не удалось запросить доступ к датчикам.'; });
+    } else {
+      gyroStart();
+    }
+  };
+
+  $('clickBtn').onclick = function () { api('/api/click').catch(noop); };
+  $('scrUp').onclick = function () { api('/api/scroll?dy=-450').catch(noop); };
+  $('scrDown').onclick = function () { api('/api/scroll?dy=450').catch(noop); };
+  $('centerBtn').onclick = function () { api('/api/center').catch(noop); };
+  $('hideBtn').onclick = function () { api('/api/cursor?on=0').catch(noop); };
 
   // ---------- список приложений ----------
   api('/api/apps').then(function (d) {

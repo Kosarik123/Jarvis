@@ -41,7 +41,7 @@ class MainActivity : Activity() {
 
         root.addView(text(28f, true).apply { setText("Джарвис") })
         root.addView(text(16f).apply {
-            setText("Управляйте приставкой голосом с телефона.\n\nОткройте на телефоне (он в той же Wi-Fi сети):")
+            setText("Управляйте приставкой голосом с телефона.\n\nОткройте на телефоне (он в той же Wi-Fi сети). Адрес https нужен для гироскопа мыши и микрофона: браузер один раз предупредит о сертификате, согласитесь.")
         })
         addr = text(30f, true).apply { setTextColor(0xFF21D07A.toInt()) }
         root.addView(addr)
@@ -72,7 +72,7 @@ class MainActivity : Activity() {
     private fun refresh() {
         val ip = Store.localIp()
         val pin = Store.pin(this)
-        addr.text = if (ip != null) "http://$ip:${JarvisService.PORT}\nPIN: $pin" else "Нет сети Wi-Fi\nPIN: $pin"
+        addr.text = if (ip != null) "http://$ip:${JarvisService.PORT}\nhttps://$ip:${JarvisService.PORT_TLS}\nPIN: $pin" else "Нет сети Wi-Fi\nPIN: $pin"
 
         val on = JarvisService.instance != null
         state.text = if (on) {
